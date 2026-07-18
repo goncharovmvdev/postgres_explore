@@ -1,0 +1,61 @@
+collector_name: stand
+
+queries:
+  - query_name: av_size
+    query: |
+      SELECT
+        pg_relation_size('t')::float8     AS heap_bytes,
+        pg_relation_size('t_val_idx')::float8 AS index_bytes,
+        (pgstattuple('t')).table_len::float8 / NULLIF((pgstattuple('t')).tuple_len, 0) AS bloat_ratio
+
+  - query_name: av_table
+    query: |
+      SELECT
+        n_dead_tup::float8     AS dead_tup,
+        n_live_tup::float8     AS live_tup,
+        n_tup_upd::float8      AS tup_upd,
+        COALESCE(autovacuum_count, 0)::float8 AS autovacuum_count
+      FROM pg_stat_user_tables WHERE relname = 't'
+
+metrics:
+  - metric_name: av_size_heap_bytes
+    type: gauge
+    help: "Heap size of table t, bytes"
+    values: [heap_bytes]
+    query_ref: av_size
+
+  - metric_name: av_size_index_bytes
+    type: gauge
+    help: "Size of index t_val_idx, bytes"
+    values: [index_bytes]
+    query_ref: av_size
+
+  - metric_name: av_size_bloat_ratio
+    type: gauge
+    help: "Heap bloat ratio: physical size / live tuple bytes (1.0 = no bloat)"
+    values: [bloat_ratio]
+    query_ref: av_size
+
+  - metric_name: av_table_dead_tup
+    type: gauge
+    help: "Estimated dead tuples in t"
+    values: [dead_tup]
+    query_ref: av_table
+
+  - metric_name: av_table_live_tup
+    type: gauge
+    help: "Estimated live tuples in t"
+    values: [live_tup]
+    query_ref: av_table
+
+  - metric_name: av_table_tup_upd
+    type: counter
+    help: "Total tuple updates on t"
+    values: [tup_upd]
+    query_ref: av_table
+
+  - metric_name: av_table_autovacuum_count
+    type: counter
+    help: "Autovacuum runs on t"
+    values: [autovacuum_count]
+    query_ref: av_table

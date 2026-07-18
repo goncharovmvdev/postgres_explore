@@ -1,0 +1,43 @@
+# Service templates: stands pull these via extends; stand knobs live in each .env.
+
+services:
+  postgres:
+    image: postgres:18.1-alpine
+    shm_size: 512m
+    environment:
+      POSTGRES_PASSWORD: postgres
+    command: postgres -c config_file=/etc/postgresql/postgresql.conf
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 2s
+      retries: 60
+
+  exporter:
+    image: burningalchemist/sql_exporter:0.24.3
+    command: -config.file=/etc/sql_exporter/sql_exporter.yml
+    volumes:
+      - ${EXPORTER_CONFIG}:/etc/sql_exporter/sql_exporter.yml:ro
+      - ${COLLECTOR}:/etc/sql_exporter/collector.yml:ro
+    ports:
+      - "${EXPORTER_PORT}:9399"
+
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "${PROM_PORT}:9090"
+
+  grafana:
+    image: grafana/grafana:latest
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - ./grafana-datasource.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro
+      - ./grafana-provider.yml:/etc/grafana/provisioning/dashboards/provider.yml:ro
+      - ${DASHBOARD}:/var/lib/grafana/dashboards/dashboard.json:ro
+    ports:
+      - "${GRAFANA_PORT}:3000"

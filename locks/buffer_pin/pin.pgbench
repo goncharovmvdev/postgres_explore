@@ -1,0 +1,6 @@
+BEGIN;
+DECLARE c NO SCROLL CURSOR FOR SELECT ctid, id FROM accounts;
+FETCH 1 FROM c;
+\sleep 8 s
+CLOSE c;
+COMMIT;

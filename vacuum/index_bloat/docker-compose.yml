@@ -1,0 +1,29 @@
+name: vacuum-index-bloat
+
+services:
+  postgres.bloat:
+    extends:
+      file: ../../common.yaml
+      service: postgres
+    volumes:
+      - ./conf/bloat.conf:/etc/postgresql/postgresql.conf:ro
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+      - .:/stand:ro
+
+  postgres.healthy:
+    extends:
+      file: ../../common.yaml
+      service: postgres
+    volumes:
+      - ./conf/healthy.conf:/etc/postgresql/postgresql.conf:ro
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+      - .:/stand:ro
+
+  exporter:
+    extends: { file: ../../common.yaml, service: exporter }
+
+  prometheus:
+    extends: { file: ../../common.yaml, service: prometheus }
+
+  grafana:
+    extends: { file: ../../common.yaml, service: grafana }

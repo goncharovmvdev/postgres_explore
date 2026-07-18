@@ -1,0 +1,29 @@
+name: vacuum-worker-starvation
+
+services:
+  postgres.bad:
+    extends:
+      file: ../../common.yaml
+      service: postgres
+    volumes:
+      - ./conf/bad.conf:/etc/postgresql/postgresql.conf:ro
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+      - .:/stand:ro
+
+  postgres.good:
+    extends:
+      file: ../../common.yaml
+      service: postgres
+    volumes:
+      - ./conf/good.conf:/etc/postgresql/postgresql.conf:ro
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+      - .:/stand:ro
+
+  exporter:
+    extends: { file: ../../common.yaml, service: exporter }
+
+  prometheus:
+    extends: { file: ../../common.yaml, service: prometheus }
+
+  grafana:
+    extends: { file: ../../common.yaml, service: grafana }

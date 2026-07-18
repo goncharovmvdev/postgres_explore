@@ -1,0 +1,90 @@
+{
+  "uid": "locks-buffer-pin",
+  "title": "Buffer pin waits",
+  "description": "A cursor holds a pin on a page, VACUUM waits for a cleanup lock - wait_event BufferPin",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "1s",
+  "timezone": "browser",
+  "time": { "from": "now-5m", "to": "now" },
+  "annotations": { "list": [] },
+  "templating": { "list": [] },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Waiting sessions by wait_event - BufferPin rises here",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 25, "showPoints": "never", "stacking": { "mode": "normal", "group": "A" } }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "BufferPin / BufferPin" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] }
+        ]
+      },
+      "options": {
+        "legend": { "displayMode": "table", "placement": "right", "showLegend": true, "calcs": ["max"] },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        { "refId": "A", "expr": "sum by (wait_event_type, wait_event) (locks_waiting_sessions)", "legendFormat": "{{wait_event_type}} / {{wait_event}}" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Active sessions (pin holder + waiting VACUUM)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 9 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 15, "showPoints": "never" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        { "refId": "A", "expr": "locks_summary_active_sessions", "legendFormat": "active client sessions" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Held locks (granted=true) by mode",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 9 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 1, "fillOpacity": 15, "showPoints": "never", "stacking": { "mode": "normal", "group": "A" } }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["max"] },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        { "refId": "A", "expr": "sum by (mode) (locks_pg_locks_locks{granted=\"true\"})", "legendFormat": "{{mode}}" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "text",
+      "title": "What this is and how to reproduce it",
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 17 },
+      "options": {
+        "mode": "markdown",
+        "content": "## Buffer pin waits\n\nWhen reading a page, a backend \"pins\" its buffer. Most operations coexist with other backends' pins, but some need a **cleanup lock** - exclusive access to the page during which no pins may be held on it by anyone. A cleanup lock is taken by **VACUUM** (page defragmentation) and HOT-chain pruning.\n\nIf someone holds the page pinned - for example, an **open cursor** stopped on it - the operation needing a cleanup lock hangs with `wait_event = BufferPin` until the pin is released. In the demo this is `VACUUM FREEZE`: a regular VACUUM would just **skip** the pinned page, whereas FREEZE must process every page and therefore waits.\n\n```bash\ndocker compose up -d\n./scripts/reproduce.sh        # ~12s: cursor pins a page, VACUUM FREEZE waits on BufferPin\ndocker compose down -v\n```\n\n**What to watch:** panel 1 - the `BufferPin / BufferPin` series (red). This is a rare wait_event, and seeing it \"in the wild\" is a reason to look for long-lived cursors/transactions.\n\n**How to avoid:** do not keep cursors open for long (especially `WITH HOLD` and `FETCH`-a-bit-at-a-time in a long transaction); close transactions in time; do not block autovacuum with long-running readers - otherwise it cannot keep up with cleaning and bloat accumulates."
+      }
+    }
+  ]
+}

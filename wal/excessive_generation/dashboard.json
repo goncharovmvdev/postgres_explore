@@ -1,0 +1,101 @@
+{
+  "uid": "wal-excessive-generation",
+  "title": "WAL: excessive WAL generation",
+  "description": "Same load, but bad does not compress full-page images -> WAL is bloated. good compresses (lz4)",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "5s",
+  "timezone": "browser",
+  "time": { "from": "now-15m", "to": "now" },
+  "annotations": { "list": [] },
+  "templating": { "list": [] },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "WAL generation rate, bytes/s — bad is noticeably higher under the same load",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 15, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "bad" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] },
+          { "matcher": { "id": "byName", "options": "good" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ] }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [ { "refId": "A", "expr": "sum by (node) (rate(wal_gen_bytes[1m]))", "legendFormat": "{{node}}" } ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Full-page images per second (wal_fpi) — the main source of bloated WAL",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 9 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 15, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "bad" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] },
+          { "matcher": { "id": "byName", "options": "good" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ] }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [ { "refId": "A", "expr": "sum by (node) (rate(wal_stat_wal_fpi[1m]))", "legendFormat": "{{node}}" } ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "WAL bytes per transaction — every commit is more expensive on bad",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 9 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 10, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "bad" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] },
+          { "matcher": { "id": "byName", "options": "good" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ] }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [ { "refId": "A", "expr": "sum by (node) (rate(wal_stat_wal_bytes[1m])) / sum by (node) (rate(wal_db_xact_commit[1m]))", "legendFormat": "{{node}}" } ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Load is identical: TPS (commits/s)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 17 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 1, "fillOpacity": 10, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "bad" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] },
+          { "matcher": { "id": "byName", "options": "good" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ] }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [ { "refId": "A", "expr": "sum by (node) (rate(wal_db_xact_commit[1m]))", "legendFormat": "{{node}}" } ]
+    },
+    {
+      "id": 5,
+      "type": "text",
+      "title": "What is happening here",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 17 },
+      "options": {
+        "mode": "markdown",
+        "content": "**Anti-pattern: excessive WAL generation.**\n\nTwo **identical** postgres servers under an **identical** pgbench load. The amount of useful work is equal (panel 4 — TPS matches), but bad generates noticeably more WAL (panel 1).\n\n| | bad (red) | good (green) |\n|---|---|---|\n| `wal_compression` | `off` | `lz4` |\n| `wal_log_hints` | `on` | `off` |\n| `checkpoint_timeout` | `30s` | `15min` |\n\n**Where the extra WAL comes from.** After each checkpoint the first change to a page writes it to WAL **in full** (full-page image, 8 KB) — protection against torn pages. This is needed, but:\n- **not compressing** them (`wal_compression=off`) = bloated volume (panel 2 — fpi/s);\n- **frequent checkpoints** = the \"first change\" happens more often = more FPI;\n- `wal_log_hints=on` adds FPI even from hint-bit updates.\n\n**Why it is bad:** more load on the disk, replication, archive_command; longer recovery; WAL overflows faster. Panel 3 — WAL bytes per commit — every commit is more expensive on bad.\n\n**Fix:** `wal_compression=lz4`/`zstd`; a reasonable `checkpoint_timeout` (15min+); don't enable `wal_log_hints` without need (required for checksums/pg_rewind); do NOT turn off `full_page_writes` (it protects integrity)."
+      }
+    }
+  ]
+}

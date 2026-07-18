@@ -1,0 +1,22 @@
+name: memory-oom-overcommit
+
+services:
+  postgres:
+    extends:
+      file: ../../common.yaml
+      service: postgres
+    volumes:
+      - ./conf/postgres.conf:/etc/postgresql/postgresql.conf:ro
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+      - .:/stand:ro
+    mem_limit: 768m
+    memswap_limit: 768m
+
+  exporter:
+    extends: { file: ../../common.yaml, service: exporter }
+
+  prometheus:
+    extends: { file: ../../common.yaml, service: prometheus }
+
+  grafana:
+    extends: { file: ../../common.yaml, service: grafana }

@@ -1,0 +1,4 @@
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT count(*) FROM report_data;
+SELECT count(*), pg_sleep(30) FROM report_data;
+COMMIT;

@@ -1,0 +1,20 @@
+name: schema-delete-vs-drop-partition
+
+services:
+  postgres:
+    extends:
+      file: ../../common.yaml
+      service: postgres
+    volumes:
+      - ./conf/postgres.conf:/etc/postgresql/postgresql.conf:ro
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+      - .:/stand:ro
+
+  exporter:
+    extends: { file: ../../common.yaml, service: exporter }
+
+  prometheus:
+    extends: { file: ../../common.yaml, service: prometheus }
+
+  grafana:
+    extends: { file: ../../common.yaml, service: grafana }

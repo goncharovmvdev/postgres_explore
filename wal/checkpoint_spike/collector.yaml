@@ -1,0 +1,65 @@
+collector_name: stand
+
+queries:
+  - query_name: ckpt_db
+    query: |
+      SELECT xact_commit::float8 AS xact_commit FROM pg_stat_database WHERE datname = current_database()
+
+  - query_name: ckpt_wal
+    query: |
+      SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), '0/0')::float8 AS bytes
+
+  - query_name: ckpt_dirty
+    query: |
+      SELECT (count(*) FILTER (WHERE isdirty))::float8 * 8192 AS bytes FROM pg_buffercache
+
+  - query_name: ckpt_io
+    query: |
+      SELECT backend_type, COALESCE(sum(write_bytes), 0)::float8 AS write_bytes, COALESCE(sum(fsyncs), 0)::float8 AS fsyncs, COALESCE(sum(write_time), 0)::float8 AS write_time_ms, COALESCE(sum(fsync_time), 0)::float8 AS fsync_time_ms FROM pg_stat_io WHERE backend_type IN ('checkpointer', 'client backend', 'background writer', 'autovacuum worker') GROUP BY backend_type
+
+metrics:
+  - metric_name: ckpt_db_xact_commit
+    type: counter
+    help: "Committed transactions in the bench database"
+    values: [xact_commit]
+    query_ref: ckpt_db
+
+  - metric_name: ckpt_wal_bytes
+    type: counter
+    help: "Total WAL bytes generated since cluster init"
+    values: [bytes]
+    query_ref: ckpt_wal
+
+  - metric_name: ckpt_dirty_bytes
+    type: gauge
+    help: "Dirty bytes in shared_buffers (pg_buffercache)"
+    values: [bytes]
+    query_ref: ckpt_dirty
+
+  - metric_name: ckpt_io_write_bytes
+    type: counter
+    help: "Bytes written to data files by backend type"
+    key_labels: [backend_type]
+    values: [write_bytes]
+    query_ref: ckpt_io
+
+  - metric_name: ckpt_io_fsyncs
+    type: counter
+    help: "fsync calls by backend type"
+    key_labels: [backend_type]
+    values: [fsyncs]
+    query_ref: ckpt_io
+
+  - metric_name: ckpt_io_write_time_ms
+    type: counter
+    help: "Write time by backend type, ms"
+    key_labels: [backend_type]
+    values: [write_time_ms]
+    query_ref: ckpt_io
+
+  - metric_name: ckpt_io_fsync_time_ms
+    type: counter
+    help: "fsync time by backend type, ms"
+    key_labels: [backend_type]
+    values: [fsync_time_ms]
+    query_ref: ckpt_io

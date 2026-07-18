@@ -1,0 +1,90 @@
+{
+  "uid": "locks-row-level",
+  "title": "Row-level lock contention",
+  "description": "Many sessions update the same row — a queue for the row lock (wait_event tuple/transactionid)",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "1s",
+  "timezone": "browser",
+  "time": { "from": "now-5m", "to": "now" },
+  "annotations": { "list": [] },
+  "templating": { "list": [] },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Sessions waiting on a lock — by wait_event (waiting for the row: tuple / transactionid)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 25, "showPoints": "never", "stacking": { "mode": "normal", "group": "A" } }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "table", "placement": "right", "showLegend": true, "calcs": ["max"] },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        { "refId": "A", "expr": "sum by (wait_event_type, wait_event) (locks_waiting_sessions)", "legendFormat": "{{wait_event_type}} / {{wait_event}}" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Waiting locks in pg_locks (granted=false) — by type and mode",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 9 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 20, "showPoints": "never", "stacking": { "mode": "normal", "group": "A" } }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["max"] },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        { "refId": "A", "expr": "sum by (locktype, mode) (locks_pg_locks_locks{granted=\"false\"})", "legendFormat": "{{locktype}} / {{mode}}" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Heavyweight waiters (summary) — all of them queued for the row",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 9 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 15, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "heavyweight (Lock)" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] }
+        ]
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        { "refId": "A", "expr": "locks_summary_heavyweight_waiters", "legendFormat": "heavyweight (Lock)" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "text",
+      "title": "What this is and how to reproduce it",
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 17 },
+      "options": {
+        "mode": "markdown",
+        "content": "## Row-level lock contention\n\nMany sessions update **the same row**. The first one takes the row lock, the rest wait in a queue. The classic \"hot row\": a shared counter, stock quantity, likes.\n\n```bash\ndocker compose up -d\n./scripts/reproduce.sh        # ~12s: 1 holder + 8 waiters for row id=1\ndocker compose down -v\n```\n\n**What to look at:** panel 1 — the `Lock / tuple` series (waiting for a specific row version) and `Lock / transactionid` (waiting for the holder transaction to finish). Panel 2 — `tuple / ExclusiveLock` with `granted=false`.\n\n**Type:** a heavyweight lock, but at the row level.\n\n**How to avoid it:** don't create \"hot rows\" — shard counters, aggregate in batches, use an `INSERT` journal instead of `UPDATE`ing a single row; keep transactions short."
+      }
+    }
+  ]
+}

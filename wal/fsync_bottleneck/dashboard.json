@@ -1,0 +1,82 @@
+{
+  "uid": "wal-fsync-bottleneck",
+  "title": "WAL fsync bottleneck",
+  "description": "Same load, but bad (synchronous_commit=on) does a WAL fsync on every commit, while good (off) almost never does",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "5s",
+  "timezone": "browser",
+  "time": { "from": "now-15m", "to": "now" },
+  "annotations": { "list": [] },
+  "templating": { "list": [] },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "WAL fsyncs per commit — bad is ~1 fsync per commit, good is almost 0",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 15, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "bad" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] },
+          { "matcher": { "id": "byName", "options": "good" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ] }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [ { "refId": "A", "expr": "sum by (node) (rate(wal_stat_wal_sync[1m])) / sum by (node) (rate(wal_db_xact_commit[1m]))", "legendFormat": "{{node}}" } ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "TPS (commits/s) — higher on good (commits don't wait for fsync)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 9 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 10, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "bad" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] },
+          { "matcher": { "id": "byName", "options": "good" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ] }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [ { "refId": "A", "expr": "sum by (node) (rate(wal_db_xact_commit[1m]))", "legendFormat": "{{node}}" } ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "WAL fsync time per second, ms (on docker/SSD the absolute value can be small — see panel 1)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 9 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 10, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "bad" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] },
+          { "matcher": { "id": "byName", "options": "good" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ] }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [ { "refId": "A", "expr": "sum by (node) (rate(wal_stat_wal_sync_time[1m]))", "legendFormat": "{{node}}" } ]
+    },
+    {
+      "id": 4,
+      "type": "text",
+      "title": "What is happening here",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 17 },
+      "options": {
+        "mode": "markdown",
+        "content": "**Bottleneck: WAL fsync on commit.**\n\nTwo **identical** postgres servers under an **identical** pgbench load (lots of small frequent commits). With `synchronous_commit=on` the commit **does not return to the client** until its WAL is flushed to disk with `fsync()`. If the commits are small, frequent and **not batched** — each commit gets its own separate expensive fsync. This is bound by disk latency, not by CPU, and it cuts TPS.\n\n| | bad (red) | good (green) |\n|---|---|---|\n| `synchronous_commit` | `on` | `off` |\n| fsync per commit | ~1 (its own fsync for each) | ~0 (fsync in batches by walwriter) |\n| durability | full | loses the last ~200ms on a failure |\n\n**The main panel is #1 (fsync per commit).** On bad it stays around 1: each commit = one fsync. On good it is almost 0: the walwriter flushes WAL in batches ~once per `wal_writer_delay`, and an individual commit hardly gets an fsync. Panel 2 — good has higher TPS, because the commit does not wait for the disk.\n\n**Honestly about the docker/SSD limitation.** On a fast SSD or in a VM a single fsync is cheap, so the bad/good difference in **absolute** fsync time (panel 3) may be small. So look at the **number of fsyncs per commit** (panel 1), not at the absolute milliseconds: on a \"real\" loaded disk that number is exactly what turns into commit latency.\n\n**Honestly about durability.** `synchronous_commit=off` is a **durability trade-off**, not a free speedup: on an OS crash / power loss you lose the last ~200ms of transactions **already acknowledged** to the client. Database integrity is not harmed (torn pages are protected by `full_page_writes`), but the \"lost\" commits cannot be recovered. This is a deliberate choice for **non-critical** data.\n\n**Fix:** group commit (`commit_delay`/`commit_siblings` — several commits merge into one fsync with full durability); transaction batching on the application side (one large commit instead of a hundred small ones); and only deliberately `synchronous_commit=off` for data you can afford to lose.\n\n**PG18 note:** fsync counters now come from `pg_stat_io` (object='wal'); in PG17 they lived in `pg_stat_wal` (wal_sync / wal_sync_time). The dashboard metric names are unchanged."
+      }
+    }
+  ]
+}

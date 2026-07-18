@@ -1,0 +1,49 @@
+collector_name: stand
+
+queries:
+  - query_name: wal_gen
+    query: |
+      SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), '0/0')::float8 AS bytes
+
+  - query_name: wal_stat
+    query: |
+      SELECT
+        wal_records::float8 AS wal_records,
+        wal_fpi::float8     AS wal_fpi,
+        wal_bytes::float8   AS wal_bytes
+      FROM pg_stat_wal
+
+  - query_name: wal_db
+    query: |
+      SELECT xact_commit::float8 AS xact_commit FROM pg_stat_database WHERE datname = current_database()
+
+metrics:
+  - metric_name: wal_gen_bytes
+    type: counter
+    help: "Total WAL bytes generated since cluster init"
+    values: [bytes]
+    query_ref: wal_gen
+
+  - metric_name: wal_stat_wal_records
+    type: counter
+    help: "Total WAL records generated"
+    values: [wal_records]
+    query_ref: wal_stat
+
+  - metric_name: wal_stat_wal_fpi
+    type: counter
+    help: "Total full-page images written to WAL"
+    values: [wal_fpi]
+    query_ref: wal_stat
+
+  - metric_name: wal_stat_wal_bytes
+    type: counter
+    help: "Total WAL bytes (from pg_stat_wal)"
+    values: [wal_bytes]
+    query_ref: wal_stat
+
+  - metric_name: wal_db_xact_commit
+    type: counter
+    help: "Committed transactions"
+    values: [xact_commit]
+    query_ref: wal_db

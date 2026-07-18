@@ -1,0 +1,71 @@
+{
+  "uid": "locks-lwlock",
+  "title": "LWLock contention",
+  "description": "A storm of many small writing transactions — a fight over internal LWLocks (WALWrite / WALInsert / LockManager)",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "1s",
+  "timezone": "browser",
+  "time": { "from": "now-5m", "to": "now" },
+  "annotations": { "list": [] },
+  "templating": { "list": [] },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "LWLock waits by specific event",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 25, "showPoints": "never", "stacking": { "mode": "normal", "group": "A" } }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "table", "placement": "right", "showLegend": true, "calcs": ["max"] },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        { "refId": "A", "expr": "sum by (wait_event) (locks_waiting_sessions{wait_event_type=\"LWLock\"})", "legendFormat": "{{wait_event}}" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "LWLock waiters vs heavyweight waiters (summary)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 9 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 15, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "LWLock" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "orange" } } ] },
+          { "matcher": { "id": "byName", "options": "heavyweight (Lock)" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] }
+        ]
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        { "refId": "A", "expr": "locks_summary_lwlock_waiters", "legendFormat": "LWLock" },
+        { "refId": "B", "expr": "locks_summary_heavyweight_waiters", "legendFormat": "heavyweight (Lock)" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "text",
+      "title": "What this is and how to reproduce it",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 17 },
+      "options": {
+        "mode": "markdown",
+        "content": "## LWLock contention (lightweight locks)\n\n**LWLocks** are lightweight locks that protect postgres internal structures in shared memory: buffer slots (`buffer_mapping`, `BufferContent`), the WAL journal (`WALInsert`, `WALWrite`), SLRU caches, the lock table (`LockManager`). They are held for microseconds and have nothing to do with your transaction logic.\n\nThe key difference from heavyweight: **LWLocks are NOT visible in `pg_locks`**. The only way to spot them is `wait_event_type='LWLock'` in `pg_stat_activity`. This is a symptom not of a setting, but of architecture/load: too many small operations fighting over one internal structure at once.\n\n```bash\ndocker compose up -d\n./scripts/reproduce.sh             # a storm of 64 pgbench clients, ~12s\nCLIENTS=64 HOLD=20 ./scripts/reproduce.sh   # if nothing shows up — run longer and with more clients\ndocker compose down -v\n```\n\n**What to watch:** panel 1 — series by `wait_event` (`WALWrite`, `WALInsert`, `LockManager`, etc.). Panel 2 — the line of LWLock waiters rises, while heavyweight stays at zero.\n\n**How to avoid it** (this is a symptom of load, not of a single setting):\n- batching — batches of rows in a single transaction instead of thousands of tiny `UPDATE`s;\n- for WAL locks — `synchronous_commit`, an increased `wal_buffers`, grouping commits;\n- a recent major PG version (LWLock scalability is improved from release to release);\n- enough CPU cores so that clients actually run in parallel instead of jostling."
+      }
+    }
+  ]
+}

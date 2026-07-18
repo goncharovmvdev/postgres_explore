@@ -1,0 +1,4 @@
+BEGIN;
+SELECT count(*) FROM items;
+\sleep 6 s
+COMMIT;

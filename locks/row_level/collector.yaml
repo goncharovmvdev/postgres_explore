@@ -1,0 +1,60 @@
+collector_name: stand
+
+queries:
+  - query_name: locks_waiting
+    query: |
+      SELECT wait_event_type, wait_event, count(*)::float8 AS sessions FROM pg_stat_activity WHERE wait_event_type IS NOT NULL
+        AND state = 'active'
+        AND backend_type = 'client backend'
+        AND pid <> pg_backend_pid()
+      GROUP BY wait_event_type, wait_event
+
+  - query_name: locks_pg_locks
+    query: |
+      SELECT
+        locktype,
+        mode,
+        granted::text AS granted,
+        count(*)::float8 AS locks
+      FROM pg_locks GROUP BY locktype, mode, granted
+
+  - query_name: locks_summary
+    query: |
+      SELECT
+        count(*) FILTER (WHERE wait_event_type = 'Lock')::float8   AS heavyweight_waiters,
+        count(*) FILTER (WHERE wait_event_type = 'LWLock')::float8 AS lwlock_waiters,
+        count(*) FILTER (WHERE state = 'active')::float8           AS active_sessions
+      FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()
+
+metrics:
+  - metric_name: locks_waiting_sessions
+    type: gauge
+    help: "Active client sessions currently waiting on this event"
+    key_labels: [wait_event_type, wait_event]
+    values: [sessions]
+    query_ref: locks_waiting
+
+  - metric_name: locks_pg_locks_locks
+    type: gauge
+    help: "Number of locks in this (type, mode, granted) bucket"
+    key_labels: [locktype, mode, granted]
+    values: [locks]
+    query_ref: locks_pg_locks
+
+  - metric_name: locks_summary_heavyweight_waiters
+    type: gauge
+    help: "Sessions waiting on a heavyweight lock (wait_event_type=Lock)"
+    values: [heavyweight_waiters]
+    query_ref: locks_summary
+
+  - metric_name: locks_summary_lwlock_waiters
+    type: gauge
+    help: "Sessions waiting on an LWLock"
+    values: [lwlock_waiters]
+    query_ref: locks_summary
+
+  - metric_name: locks_summary_active_sessions
+    type: gauge
+    help: "Active client sessions"
+    values: [active_sessions]
+    query_ref: locks_summary

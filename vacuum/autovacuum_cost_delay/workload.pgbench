@@ -1,0 +1,2 @@
+\set id random(1, 500000)
+UPDATE t SET val = val + 1 WHERE id = :id;

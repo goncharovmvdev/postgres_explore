@@ -1,0 +1,30 @@
+collector_name: stand
+
+queries:
+  - query_name: cli_state
+    query: |
+      SELECT COALESCE(state, 'unknown') AS state, count(*)::float8 AS connections FROM pg_stat_activity WHERE backend_type = 'client backend' GROUP BY 1
+
+  - query_name: cli_db
+    query: |
+      SELECT xact_commit::float8 AS xact_commit, sessions::float8 AS sessions FROM pg_stat_database WHERE datname = current_database()
+
+metrics:
+  - metric_name: cli_state_connections
+    type: gauge
+    help: "Client connections in this state"
+    key_labels: [state]
+    values: [connections]
+    query_ref: cli_state
+
+  - metric_name: cli_db_xact_commit
+    type: counter
+    help: "Committed transactions"
+    values: [xact_commit]
+    query_ref: cli_db
+
+  - metric_name: cli_db_sessions
+    type: counter
+    help: "Sessions established"
+    values: [sessions]
+    query_ref: cli_db

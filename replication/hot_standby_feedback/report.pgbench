@@ -1,0 +1,4 @@
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT count(*) FROM pgbench_accounts;
+\sleep 40 s
+COMMIT;

@@ -1,0 +1,65 @@
+collector_name: stand
+
+queries:
+  - query_name: act_db
+    query: |
+      SELECT xact_commit::float8 AS xact_commit, tup_returned::float8 AS tup_returned, blks_read::float8 AS blks_read, blks_hit::float8 AS blks_hit, temp_bytes::float8 AS temp_bytes FROM pg_stat_database WHERE datname = current_database()
+
+  - query_name: act_tables
+    query: |
+      SELECT COALESCE(sum(seq_scan),0)::float8 AS seq_scan, COALESCE(sum(seq_tup_read),0)::float8 AS seq_tup_read, COALESCE(sum(idx_scan),0)::float8 AS idx_scan, COALESCE(sum(idx_tup_fetch),0)::float8 AS idx_tup_fetch FROM pg_stat_user_tables
+
+metrics:
+  - metric_name: act_db_xact_commit
+    type: counter
+    help: "Committed transactions"
+    values: [xact_commit]
+    query_ref: act_db
+
+  - metric_name: act_db_tup_returned
+    type: counter
+    help: "Rows read by all scans"
+    values: [tup_returned]
+    query_ref: act_db
+
+  - metric_name: act_db_blks_read
+    type: counter
+    help: "Blocks read from disk"
+    values: [blks_read]
+    query_ref: act_db
+
+  - metric_name: act_db_blks_hit
+    type: counter
+    help: "Blocks found in shared_buffers"
+    values: [blks_hit]
+    query_ref: act_db
+
+  - metric_name: act_db_temp_bytes
+    type: counter
+    help: "Bytes written to temp files"
+    values: [temp_bytes]
+    query_ref: act_db
+
+  - metric_name: act_tables_seq_scan
+    type: counter
+    help: "Sequential scans on user tables"
+    values: [seq_scan]
+    query_ref: act_tables
+
+  - metric_name: act_tables_seq_tup_read
+    type: counter
+    help: "Rows read by seq scans"
+    values: [seq_tup_read]
+    query_ref: act_tables
+
+  - metric_name: act_tables_idx_scan
+    type: counter
+    help: "Index scans on user tables"
+    values: [idx_scan]
+    query_ref: act_tables
+
+  - metric_name: act_tables_idx_tup_fetch
+    type: counter
+    help: "Rows fetched by index scans"
+    values: [idx_tup_fetch]
+    query_ref: act_tables

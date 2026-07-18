@@ -1,0 +1,82 @@
+{
+  "uid": "wal-write-bottleneck",
+  "title": "WAL write bottleneck",
+  "description": "Same load, but bad has a tiny wal_buffers -> backends wait for room in the WAL buffer (wal_buffers_full, LWLock WALWrite/WALBufferFull)",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "5s",
+  "timezone": "browser",
+  "time": { "from": "now-15m", "to": "now" },
+  "annotations": { "list": [] },
+  "templating": { "list": [] },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "wal_buffers_full per second — bad backends constantly hit a full WAL buffer",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 15, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "bad" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] },
+          { "matcher": { "id": "byName", "options": "good" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ] }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [ { "refId": "A", "expr": "sum by (node) (rate(wal_stat_wal_buffers_full[1m]))", "legendFormat": "{{node}}" } ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "LWLock waits on WAL writing (WALWrite/WALBufferFull)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 9 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 15, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "bad" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] },
+          { "matcher": { "id": "byName", "options": "good" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ] }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [ { "refId": "A", "expr": "sum by (node) (wal_waits_sessions)", "legendFormat": "{{node}}" } ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Load is identical: TPS (commits/s)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 9 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 1, "fillOpacity": 10, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "bad" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] },
+          { "matcher": { "id": "byName", "options": "good" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ] }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [ { "refId": "A", "expr": "sum by (node) (rate(wal_db_xact_commit[1m]))", "legendFormat": "{{node}}" } ]
+    },
+    {
+      "id": 4,
+      "type": "text",
+      "title": "What is happening here",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 17 },
+      "options": {
+        "mode": "markdown",
+        "content": "**Anti-pattern: bottleneck when WRITING WAL (write bottleneck, not fsync).**\n\nTwo **identical** postgres servers under an **identical** pgbench load. The amount of useful work is equal (panel 3 — TPS matches), only the way the server **buffers** WAL differs.\n\n| | bad (red) | good (green) |\n|---|---|---|\n| `wal_buffers` | `64kB` | `16MB` |\n| `wal_writer_delay` | `200ms` | `10ms` |\n| `wal_writer_flush_after` | `128kB` | `1MB` |\n\n**Mechanics.** `wal_buffers` is the WAL buffer in shared memory, where backends put WAL records before flushing them to disk. If the buffer is **small**, under load it fills instantly, and a backend that has nowhere to place its WAL record is forced to flush the buffer contents to disk **itself** to free up room. This:\n- increments **`pg_stat_wal.wal_buffers_full`** (panel 1) — a direct write bottleneck indicator;\n- generates **LWLock `WALWrite` / `WALBufferFull`** waits (panel 2) — backends queue up instead of doing useful work.\n\nWith a large buffer the **wal writer** handles flushing in the background, and backends hardly wait.\n\n**Fix:** increase `wal_buffers` to 16–64MB (more on large instances); `wal_buffers=-1` = auto = 1/32 of `shared_buffers` (but no larger than the WAL segment size, usually 16MB); speed up `wal_writer_delay` (10ms) and raise `wal_writer_flush_after`."
+      }
+    }
+  ]
+}

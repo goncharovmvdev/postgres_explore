@@ -1,0 +1,29 @@
+name: replication-replica-identity-full
+
+services:
+  postgres.primary:
+    extends:
+      file: ../../common.yaml
+      service: postgres
+    volumes:
+      - ./conf/primary.conf:/etc/postgresql/postgresql.conf:ro
+      - ./initdb/primary:/docker-entrypoint-initdb.d:ro
+      - .:/stand:ro
+
+  postgres.replica:
+    extends:
+      file: ../../common.yaml
+      service: postgres
+    volumes:
+      - ./conf/replica.conf:/etc/postgresql/postgresql.conf:ro
+      - ./initdb/replica:/docker-entrypoint-initdb.d:ro
+      - .:/stand:ro
+
+  exporter:
+    extends: { file: ../../common.yaml, service: exporter }
+
+  prometheus:
+    extends: { file: ../../common.yaml, service: prometheus }
+
+  grafana:
+    extends: { file: ../../common.yaml, service: grafana }

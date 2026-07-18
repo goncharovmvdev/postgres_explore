@@ -1,0 +1,51 @@
+collector_name: stand
+
+queries:
+  - query_name: vac_tables
+    query: |
+      SELECT COALESCE(sum(n_live_tup),0)::float8 AS live_tup, COALESCE(sum(n_dead_tup),0)::float8 AS dead_tup, COALESCE(sum(vacuum_count + autovacuum_count),0)::float8 AS vacuum_runs, COALESCE(sum(n_tup_upd + n_tup_del),0)::float8 AS churn FROM pg_stat_user_tables
+
+  - query_name: vac_size
+    query: |
+      SELECT COALESCE(sum(pg_total_relation_size(relid)),0)::float8 AS bytes FROM pg_stat_user_tables
+
+  - query_name: vac_xid
+    query: |
+      SELECT max(age(datfrozenxid))::float8 AS age FROM pg_database
+
+metrics:
+  - metric_name: vac_tables_live_tup
+    type: gauge
+    help: "Live tuples in user tables"
+    values: [live_tup]
+    query_ref: vac_tables
+
+  - metric_name: vac_tables_dead_tup
+    type: gauge
+    help: "Dead tuples awaiting vacuum"
+    values: [dead_tup]
+    query_ref: vac_tables
+
+  - metric_name: vac_tables_vacuum_runs
+    type: counter
+    help: "Manual + auto vacuum runs"
+    values: [vacuum_runs]
+    query_ref: vac_tables
+
+  - metric_name: vac_tables_churn
+    type: counter
+    help: "Rows updated or deleted"
+    values: [churn]
+    query_ref: vac_tables
+
+  - metric_name: vac_size_bytes
+    type: gauge
+    help: "User tables + indexes + TOAST on disk"
+    values: [bytes]
+    query_ref: vac_size
+
+  - metric_name: vac_xid_age
+    type: gauge
+    help: "Oldest datfrozenxid age (wraparound distance)"
+    values: [age]
+    query_ref: vac_xid

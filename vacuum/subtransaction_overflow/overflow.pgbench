@@ -1,0 +1,10 @@
+DO $$
+BEGIN
+  FOR i IN 1..100 LOOP
+    BEGIN
+      UPDATE hot SET v = v + 1 WHERE id BETWEEN (i-1)*50 + 1 AND i*50;
+    EXCEPTION WHEN OTHERS THEN NULL;
+    END;
+  END LOOP;
+  PERFORM pg_sleep(15);
+END $$;

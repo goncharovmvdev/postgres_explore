@@ -1,0 +1,9 @@
+\set uid random(1, 100000)
+SELECT o.id, count(*)
+FROM users u
+JOIN orders o ON o.user_id = u.id
+JOIN order_items i ON i.order_id = o.id
+JOIN orders o2 ON o2.id = o.id
+JOIN users u2 ON u2.id = o2.user_id
+WHERE u.id = :uid
+GROUP BY o.id;

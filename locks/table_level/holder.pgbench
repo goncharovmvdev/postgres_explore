@@ -1,0 +1,4 @@
+BEGIN;
+LOCK TABLE accounts IN ACCESS EXCLUSIVE MODE;
+\sleep 8 s
+COMMIT;

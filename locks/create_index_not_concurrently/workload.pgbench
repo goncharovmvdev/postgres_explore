@@ -1,0 +1,2 @@
+\set id random(1, 4000000)
+UPDATE accounts SET val = val + 1 WHERE id = :id;

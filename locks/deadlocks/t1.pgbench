@@ -1,0 +1,5 @@
+BEGIN;
+UPDATE accounts SET balance = balance + 1 WHERE id = 1;
+\sleep 300 ms
+UPDATE accounts SET balance = balance + 1 WHERE id = 2;
+COMMIT;

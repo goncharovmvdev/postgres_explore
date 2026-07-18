@@ -1,0 +1,75 @@
+collector_name: stand
+
+queries:
+  - query_name: repl_stat
+    query: |
+      SELECT application_name,
+             COALESCE(pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn), 0)::float8 AS replay_lag_bytes,
+             COALESCE(pg_wal_lsn_diff(pg_current_wal_lsn(), sent_lsn), 0)::float8 AS send_lag_bytes
+      FROM pg_stat_replication WHERE NOT pg_is_in_recovery()
+
+  - query_name: repl_slots
+    query: |
+      SELECT slot_name, active::int::float8 AS active,
+             COALESCE(pg_wal_lsn_diff(CASE WHEN pg_is_in_recovery() THEN pg_last_wal_replay_lsn()
+                                           ELSE pg_current_wal_lsn() END, restart_lsn), 0)::float8 AS retained_bytes
+      FROM pg_replication_slots
+
+  - query_name: repl_wal
+    query: |
+      SELECT COALESCE(sum(size),0)::float8 AS dir_bytes FROM pg_ls_waldir()
+
+  - query_name: repl_replay
+    query: |
+      SELECT (CASE WHEN pg_is_in_recovery() THEN COALESCE(EXTRACT(EPOCH FROM now() - pg_last_xact_replay_timestamp()), 0) ELSE 0 END)::float8 AS delay_seconds
+
+  - query_name: repl_db
+    query: |
+      SELECT xact_commit::float8 AS xact_commit FROM pg_stat_database WHERE datname = current_database()
+
+metrics:
+  - metric_name: repl_stat_replay_lag_bytes
+    type: gauge
+    help: "WAL bytes not yet replayed on the standby"
+    key_labels: [application_name]
+    values: [replay_lag_bytes]
+    query_ref: repl_stat
+
+  - metric_name: repl_stat_send_lag_bytes
+    type: gauge
+    help: "WAL bytes not yet sent to the standby"
+    key_labels: [application_name]
+    values: [send_lag_bytes]
+    query_ref: repl_stat
+
+  - metric_name: repl_slots_active
+    type: gauge
+    help: "1 if a consumer is connected"
+    key_labels: [slot_name]
+    values: [active]
+    query_ref: repl_slots
+
+  - metric_name: repl_slots_retained_bytes
+    type: gauge
+    help: "WAL retained for this slot"
+    key_labels: [slot_name]
+    values: [retained_bytes]
+    query_ref: repl_slots
+
+  - metric_name: repl_wal_dir_bytes
+    type: gauge
+    help: "pg_wal directory size"
+    values: [dir_bytes]
+    query_ref: repl_wal
+
+  - metric_name: repl_replay_delay_seconds
+    type: gauge
+    help: "Replay delay on a standby, seconds"
+    values: [delay_seconds]
+    query_ref: repl_replay
+
+  - metric_name: repl_db_xact_commit
+    type: counter
+    help: "Committed transactions"
+    values: [xact_commit]
+    query_ref: repl_db

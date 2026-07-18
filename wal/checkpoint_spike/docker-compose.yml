@@ -1,0 +1,31 @@
+name: wal-checkpoint-spike
+
+services:
+  postgres.spike:
+    extends:
+      file: ../../common.yaml
+      service: postgres
+    shm_size: 1g
+    volumes:
+      - ./conf/spike.conf:/etc/postgresql/postgresql.conf:ro
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+      - .:/stand:ro
+
+  postgres.smooth:
+    extends:
+      file: ../../common.yaml
+      service: postgres
+    shm_size: 1g
+    volumes:
+      - ./conf/smooth.conf:/etc/postgresql/postgresql.conf:ro
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+      - .:/stand:ro
+
+  exporter:
+    extends: { file: ../../common.yaml, service: exporter }
+
+  prometheus:
+    extends: { file: ../../common.yaml, service: prometheus }
+
+  grafana:
+    extends: { file: ../../common.yaml, service: grafana }

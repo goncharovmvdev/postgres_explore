@@ -1,0 +1,10 @@
+jobs:
+  - job_name: postgres
+    collectors: [stand]
+    static_configs:
+      - targets:
+          postgres.spike: 'postgres://postgres:postgres@postgres.spike:5432/postgres?sslmode=disable'
+          postgres.smooth: 'postgres://postgres:postgres@postgres.smooth:5432/postgres?sslmode=disable'
+
+collector_files:
+  - /etc/sql_exporter/collector.yml

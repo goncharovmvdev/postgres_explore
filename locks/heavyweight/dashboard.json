@@ -1,0 +1,91 @@
+{
+  "uid": "locks-heavyweight",
+  "title": "Heavyweight lock waits",
+  "description": "One holder in EXCLUSIVE MODE — a crowd of writers hangs in a heavyweight wait (wait_event_type=Lock), pg_locks granted=false grows",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "1s",
+  "timezone": "browser",
+  "time": { "from": "now-5m", "to": "now" },
+  "annotations": { "list": [] },
+  "templating": { "list": [] },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Heavyweight waiters (wait_event_type=Lock)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 25, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "heavyweight (Lock)" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] }
+        ]
+      },
+      "options": {
+        "legend": { "displayMode": "table", "placement": "right", "showLegend": true, "calcs": ["max"] },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        { "refId": "A", "expr": "locks_summary_heavyweight_waiters", "legendFormat": "heavyweight (Lock)" },
+        { "refId": "B", "expr": "sum by (wait_event) (locks_waiting_sessions{wait_event_type=\"Lock\"})", "legendFormat": "{{wait_event}}" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Waiting locks in pg_locks (granted=false) — by type and mode",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 9 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 20, "showPoints": "never", "stacking": { "mode": "normal", "group": "A" } }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["max"] },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        { "refId": "A", "expr": "sum by (locktype, mode) (locks_pg_locks_locks{granted=\"false\"})", "legendFormat": "{{locktype}} / {{mode}}" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Held locks (granted=true) — by mode",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 9 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 20, "showPoints": "never", "stacking": { "mode": "normal", "group": "A" } }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["max"] },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        { "refId": "A", "expr": "sum by (mode) (locks_pg_locks_locks{granted=\"true\"})", "legendFormat": "{{mode}}" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "text",
+      "title": "What this is and how to reproduce",
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 17 },
+      "options": {
+        "mode": "markdown",
+        "content": "## Heavyweight lock waits\n\n**Heavyweight locks** are lock-manager locks on **objects**: `relation` (table/index), `transactionid`, `tuple`, `advisory`. Unlike LWLocks (short internal latches over in-memory structures), heavyweight locks live until the end of the transaction, are visible in `pg_locks`, and are logged on long waits (`log_lock_waits=on`).\n\nHere one holder takes `LOCK TABLE accounts IN EXCLUSIVE MODE`. Any `UPDATE` requires `RowExclusiveLock`, which **conflicts** with `EXCLUSIVE`, so writers line up in a queue and hang with `wait_event_type='Lock'`.\n\n```bash\ndocker compose up -d\n./scripts/reproduce.sh        # ~12s: 1 holder (EXCLUSIVE) + 10 writers in the queue\ndocker compose down -v\n```\n\n**What to watch:** panel 1 — `heavyweight (Lock)` (summary of waiters) and series by `wait_event` (`relation`). Panel 2 — `relation / RowExclusiveLock` with `granted=false` grows. Panel 3 — who actually holds the locks (`granted=true`, including `ExclusiveLock`).\n\n**EXCLUSIVE vs ACCESS EXCLUSIVE:** we took `EXCLUSIVE` — a bare `SELECT` (`AccessShareLock`) does NOT conflict and goes through freely, only writers get blocked. `ACCESS EXCLUSIVE` (as with `ALTER TABLE`) would block absolutely everyone, including `SELECT`.\n\n**How to avoid:** keep transactions short; do not hold locks during network waits, slow/heavy operations, or external calls; choose the minimal required lock level; set `lock_timeout` so waiters do not hang forever but fail with an error."
+      }
+    }
+  ]
+}

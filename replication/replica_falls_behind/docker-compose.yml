@@ -1,0 +1,39 @@
+name: replication-replica-falls-behind
+
+services:
+  postgres.primary:
+    extends:
+      file: ../../common.yaml
+      service: postgres
+    volumes:
+      - ./conf/primary.conf:/etc/postgresql/postgresql.conf:ro
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+      - .:/stand:ro
+
+  postgres.replica:
+    image: postgres:18.1-alpine
+    user: postgres
+    shm_size: 512m
+    environment:
+      PGPASSWORD: postgres
+    depends_on:
+      - postgres.primary
+    volumes:
+      - ./conf/replica.conf:/etc/postgresql/postgresql.conf:ro
+      - .:/stand:ro
+    command: >
+      sh -c '
+        if [ ! -s "$$PGDATA/PG_VERSION" ]; then
+          until pg_isready -h postgres.primary -U postgres -q; do sleep 1; done;
+          pg_basebackup -h postgres.primary -U postgres -D "$$PGDATA" -R -X stream;
+        fi;
+        exec postgres -c config_file=/etc/postgresql/postgresql.conf'
+
+  exporter:
+    extends: { file: ../../common.yaml, service: exporter }
+
+  prometheus:
+    extends: { file: ../../common.yaml, service: prometheus }
+
+  grafana:
+    extends: { file: ../../common.yaml, service: grafana }

@@ -1,0 +1,10 @@
+jobs:
+  - job_name: postgres
+    collectors: [stand]
+    static_configs:
+      - targets:
+          postgres.bloat: 'postgres://postgres:postgres@postgres.bloat:5432/postgres?sslmode=disable'
+          postgres.healthy: 'postgres://postgres:postgres@postgres.healthy:5432/postgres?sslmode=disable'
+
+collector_files:
+  - /etc/sql_exporter/collector.yml

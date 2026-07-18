@@ -1,0 +1,2 @@
+\set lo random(1, 400000)
+UPDATE t SET payload = repeat('y', 200) WHERE id BETWEEN :lo AND :lo + 2000;

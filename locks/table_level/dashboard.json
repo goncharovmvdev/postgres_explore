@@ -1,0 +1,90 @@
+{
+  "uid": "locks-table-level",
+  "title": "Table-level lock contention",
+  "description": "DDL takes AccessExclusiveLock on the whole table — conflicts with everything, even SELECT; everyone hangs on Lock / relation",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "1s",
+  "timezone": "browser",
+  "time": { "from": "now-5m", "to": "now" },
+  "annotations": { "list": [] },
+  "templating": { "list": [] },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Sessions waiting on a lock — by wait_event (waiting for the table: Lock / relation)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 25, "showPoints": "never", "stacking": { "mode": "normal", "group": "A" } }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "table", "placement": "right", "showLegend": true, "calcs": ["max"] },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        { "refId": "A", "expr": "sum by (wait_event_type, wait_event) (locks_waiting_sessions)", "legendFormat": "{{wait_event_type}} / {{wait_event}}" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Waiting locks in pg_locks (granted=false) — relation blocked by AccessExclusiveLock",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 9 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 20, "showPoints": "never", "stacking": { "mode": "normal", "group": "A" } }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["max"] },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        { "refId": "A", "expr": "sum by (locktype, mode) (locks_pg_locks_locks{granted=\"false\"})", "legendFormat": "{{locktype}} / {{mode}}" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Heavyweight waiters (summary) — they are all queued for the table",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 9 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 15, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "heavyweight (Lock)" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] }
+        ]
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        { "refId": "A", "expr": "locks_summary_heavyweight_waiters", "legendFormat": "heavyweight (Lock)" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "text",
+      "title": "What this is and how to reproduce it",
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 17 },
+      "options": {
+        "mode": "markdown",
+        "content": "## Table-level lock contention\n\nDDL (`ALTER TABLE`, `LOCK TABLE ... ACCESS EXCLUSIVE`, `VACUUM FULL`, `REINDEX`) takes an **AccessExclusiveLock on the WHOLE table**. This is the strongest mode — it conflicts with all the others, **including AccessShareLock, which a plain `SELECT` takes**. Until the holder commits, any reader and writer hangs with `wait_event = Lock / relation`. The classic \"everything froze\": a migration started during work hours.\n\n```bash\ndocker compose up -d\n./scripts/reproduce.sh        # ~12s: 1 DDL holder + 6 SELECTs hanging on the table\ndocker compose down -v\n```\n\n**What to watch:** panel 1 — the `Lock / relation` series (everyone is waiting for a lock on the table itself). Panel 2 — `relation / AccessShareLock` with `granted=false` (readers in the queue), against the holder's `relation / AccessExclusiveLock`.\n\n**Type:** heavyweight lock at the relation (table) level.\n\n**How to avoid it:**\n- run migrations in a low-load window;\n- set `SET lock_timeout = '2s'` before DDL — let the migration fail instead of hanging the application;\n- use safe DDL forms: `CREATE INDEX CONCURRENTLY`, `ADD COLUMN` without rewriting the table, split heavy `ALTER` into steps;\n- instead of `VACUUM FULL` use `pg_repack` (does not hold AccessExclusiveLock the whole time)."
+      }
+    }
+  ]
+}

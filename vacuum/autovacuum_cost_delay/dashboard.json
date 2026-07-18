@@ -1,0 +1,101 @@
+{
+  "uid": "av-large-cost-delay",
+  "title": "Autovacuum anti-pattern: large cost_delay",
+  "description": "autovacuum is enabled and runs, but is throttled by cost_delay=100ms and cannot keep up with the load -> bloat grows",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "5s",
+  "timezone": "browser",
+  "time": { "from": "now-30m", "to": "now" },
+  "annotations": { "list": [] },
+  "templating": { "list": [] },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Heap bloat ratio — grows on bad, even though autovacuum is 'working'",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none", "min": 0, "decimals": 1,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 15, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "bad" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] },
+          { "matcher": { "id": "byName", "options": "good" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ] }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [ { "refId": "A", "expr": "sum by (node) (av_size_bloat_ratio)", "legendFormat": "{{node}}" } ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Dead tuples (n_dead_tup) — pile up on bad: vacuum cannot keep up",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 9 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 15, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "bad" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] },
+          { "matcher": { "id": "byName", "options": "good" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ] }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [ { "refId": "A", "expr": "sum by (node) (av_table_dead_tup)", "legendFormat": "{{node}}" } ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Autovacuum runs — bad has passes, but each is slow and never catches up with bloat",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 9 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "custom": { "drawStyle": "stepafter", "lineWidth": 2, "fillOpacity": 10, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "bad" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] },
+          { "matcher": { "id": "byName", "options": "good" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ] }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [ { "refId": "A", "expr": "sum by (node) (av_table_autovacuum_count)", "legendFormat": "{{node}}" } ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Load is identical: UPDATE/s",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 17 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 1, "fillOpacity": 10, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "bad" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] },
+          { "matcher": { "id": "byName", "options": "good" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ] }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [ { "refId": "A", "expr": "sum by (node) (rate(av_table_tup_upd[1m]))", "legendFormat": "{{node}}" } ]
+    },
+    {
+      "id": 5,
+      "type": "text",
+      "title": "What is happening here",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 17 },
+      "options": {
+        "mode": "markdown",
+        "content": "**Anti-pattern: autovacuum throttled by the cost limit.**\n\nA favorite trap: autovacuum is `on`, and in the logs it runs regularly (panel 3) — it looks like everything works. But it **cannot keep up with the load**, and the table bloats anyway (panels 1-2).\n\n| | bad (red) | good (green) |\n|---|---|---|\n| `autovacuum_vacuum_cost_delay` | `20ms` (default `2ms`) | `0` |\n| `autovacuum_vacuum_cost_limit` | `50` | `200` |\n| `autovacuum_max_workers` | `1` | `3` |\n\n**Mechanics.** Vacuum works in \"chunks\": after accumulating `cost_limit` units of work, it sleeps for `cost_delay`. With `cost_delay=20ms` (default `2ms`) vacuum is ~10x slower — passes finish (the counter on panel 3 grows), but under the UPDATE stream dead tuples appear faster than such a vacuum can clean them up.\n\n**Symptom in production:** autovacuum \"seems to be running\" and finishes in the logs, yet bloat and `n_dead_tup` only grow. This is often seen as \"autovacuum is not working\", although it is working — it is just tied up.\n\n**Fix:** `autovacuum_vacuum_cost_delay = 2ms` (or less), raise `cost_limit` (1000-2000), add workers. On SSDs the delay is almost unnecessary."
+      }
+    }
+  ]
+}

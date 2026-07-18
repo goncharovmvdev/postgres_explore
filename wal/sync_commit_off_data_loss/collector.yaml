@@ -1,0 +1,51 @@
+collector_name: stand
+
+queries:
+  - query_name: wal_lsn
+    query: |
+      SELECT pg_wal_lsn_diff(CASE WHEN pg_is_in_recovery() THEN pg_last_wal_replay_lsn() ELSE pg_current_wal_lsn() END, '0/0')::float8 AS bytes
+
+  - query_name: wal_ckpt
+    query: |
+      SELECT num_timed::float8 AS num_timed, num_requested::float8 AS num_requested, write_time::float8 AS write_time_ms, sync_time::float8 AS sync_time_ms FROM pg_stat_checkpointer
+
+  - query_name: wal_db
+    query: |
+      SELECT xact_commit::float8 AS xact_commit FROM pg_stat_database WHERE datname = current_database()
+
+metrics:
+  - metric_name: wal_lsn_bytes
+    type: counter
+    help: "Total WAL bytes generated"
+    values: [bytes]
+    query_ref: wal_lsn
+
+  - metric_name: wal_ckpt_num_timed
+    type: counter
+    help: "Checkpoints started by timeout"
+    values: [num_timed]
+    query_ref: wal_ckpt
+
+  - metric_name: wal_ckpt_num_requested
+    type: counter
+    help: "Requested checkpoints"
+    values: [num_requested]
+    query_ref: wal_ckpt
+
+  - metric_name: wal_ckpt_write_time_ms
+    type: counter
+    help: "Checkpoint write phase, ms"
+    values: [write_time_ms]
+    query_ref: wal_ckpt
+
+  - metric_name: wal_ckpt_sync_time_ms
+    type: counter
+    help: "Checkpoint sync phase, ms"
+    values: [sync_time_ms]
+    query_ref: wal_ckpt
+
+  - metric_name: wal_db_xact_commit
+    type: counter
+    help: "Committed transactions"
+    values: [xact_commit]
+    query_ref: wal_db

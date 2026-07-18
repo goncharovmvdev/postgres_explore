@@ -1,0 +1,101 @@
+{
+  "uid": "av-autovacuum-off",
+  "title": "Autovacuum anti-pattern: autovacuum=off",
+  "description": "autovacuum is fully disabled -> dead tuples are never cleaned up, bloat grows without bound and linearly",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "5s",
+  "timezone": "browser",
+  "time": { "from": "now-30m", "to": "now" },
+  "annotations": { "list": [] },
+  "templating": { "list": [] },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Heap bloat ratio — grows without bound on bad (autovacuum disabled)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none", "min": 0, "decimals": 1,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 15, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "bad" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] },
+          { "matcher": { "id": "byName", "options": "good" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ] }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [ { "refId": "A", "expr": "sum by (node) (av_size_bloat_ratio)", "legendFormat": "{{node}}" } ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Dead tuples (n_dead_tup) — pile up forever on bad: nothing cleans them up",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 9 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 15, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "bad" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] },
+          { "matcher": { "id": "byName", "options": "good" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ] }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [ { "refId": "A", "expr": "sum by (node) (av_table_dead_tup)", "legendFormat": "{{node}}" } ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Autovacuum runs — EXACTLY 0 on bad (disabled), grows on good",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 9 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "custom": { "drawStyle": "stepafter", "lineWidth": 2, "fillOpacity": 10, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "bad" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] },
+          { "matcher": { "id": "byName", "options": "good" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ] }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [ { "refId": "A", "expr": "sum by (node) (av_table_autovacuum_count)", "legendFormat": "{{node}}" } ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Load is identical: UPDATE/s",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 17 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 1, "fillOpacity": 10, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "bad" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] },
+          { "matcher": { "id": "byName", "options": "good" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ] }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [ { "refId": "A", "expr": "sum by (node) (rate(av_table_tup_upd[1m]))", "legendFormat": "{{node}}" } ]
+    },
+    {
+      "id": 5,
+      "type": "text",
+      "title": "What is happening here",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 17 },
+      "options": {
+        "mode": "markdown",
+        "content": "**Anti-pattern: `autovacuum=off`.**\n\nThe crudest and most obvious mistake: autovacuum is disabled entirely, so dead tuples are **NEVER cleaned up**. Bloat and `n_dead_tup` grow **without bound and linearly** (panels 1-2) until the UPDATE load stops or the disk fills up.\n\n| | bad (red) | good (green) |\n|---|---|---|\n| `autovacuum` | `off` | `on` |\n| `autovacuum_vacuum_cost_delay` | — (no effect) | `2ms` |\n| `autovacuum_max_workers` | — (no effect) | `3` |\n\n**Mechanics.** With `autovacuum=off` the background process simply never starts. The \"Autovacuum runs\" panel for `bad` is a **flat zero**, while for `good` it grows. Every UPDATE on the indexed column creates a dead version of the row, and there is nothing to remove it.\n\n**Common causes:** turned `off` for a bulk load and forgotten; or relied on a manual `VACUUM` via cron that cannot keep up / was forgotten / crashed.\n\n**Fix:** never leave `autovacuum=off` in production. If it was disabled for a one-off bulk load — afterwards always run `VACUUM ANALYZE` manually and set `autovacuum=on` back. Per-table disabling (`ALTER TABLE ... SET (autovacuum_enabled=false)`) is just as dangerous."
+      }
+    }
+  ]
+}

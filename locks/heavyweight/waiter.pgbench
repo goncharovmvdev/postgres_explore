@@ -1,0 +1,2 @@
+\set id random(1, 100)
+UPDATE accounts SET balance = balance + 1 WHERE id = :id;

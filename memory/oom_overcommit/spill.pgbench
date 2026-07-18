@@ -1,0 +1,2 @@
+SET work_mem = '16MB';
+SELECT count(*) FROM (SELECT * FROM big ORDER BY val) s;

@@ -1,0 +1,59 @@
+collector_name: stand
+
+queries:
+  - query_name: wal_stat
+    query: |
+      SELECT
+        wal_records::float8      AS wal_records,
+        wal_fpi::float8          AS wal_fpi,
+        wal_bytes::float8        AS wal_bytes,
+        wal_buffers_full::float8 AS wal_buffers_full
+      FROM pg_stat_wal
+
+  - query_name: wal_waits
+    query: |
+      SELECT wait_event, count(*)::float8 AS sessions FROM pg_stat_activity WHERE wait_event_type = 'LWLock' AND state = 'active'
+        AND backend_type = 'client backend' AND pid <> pg_backend_pid()
+      GROUP BY wait_event
+
+  - query_name: wal_db
+    query: |
+      SELECT xact_commit::float8 AS xact_commit FROM pg_stat_database WHERE datname = current_database()
+
+metrics:
+  - metric_name: wal_stat_wal_records
+    type: counter
+    help: "Total WAL records generated"
+    values: [wal_records]
+    query_ref: wal_stat
+
+  - metric_name: wal_stat_wal_fpi
+    type: counter
+    help: "Total full-page images written to WAL"
+    values: [wal_fpi]
+    query_ref: wal_stat
+
+  - metric_name: wal_stat_wal_bytes
+    type: counter
+    help: "Total WAL bytes (from pg_stat_wal)"
+    values: [wal_bytes]
+    query_ref: wal_stat
+
+  - metric_name: wal_stat_wal_buffers_full
+    type: counter
+    help: "Times WAL data was written to disk because buffers filled up (write bottleneck indicator)"
+    values: [wal_buffers_full]
+    query_ref: wal_stat
+
+  - metric_name: wal_waits_sessions
+    type: gauge
+    help: "Sessions waiting on this LWLock"
+    key_labels: [wait_event]
+    values: [sessions]
+    query_ref: wal_waits
+
+  - metric_name: wal_db_xact_commit
+    type: counter
+    help: "Committed transactions"
+    values: [xact_commit]
+    query_ref: wal_db

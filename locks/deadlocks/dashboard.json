@@ -1,0 +1,91 @@
+{
+  "uid": "locks-deadlocks",
+  "title": "Deadlocks",
+  "description": "Two transactions take the same rows in opposite order — a circular wait that postgres breaks on deadlock_timeout (the victim gets 40P01)",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "1s",
+  "timezone": "browser",
+  "time": { "from": "now-5m", "to": "now" },
+  "annotations": { "list": [] },
+  "templating": { "list": [] },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Deadlocks (cumulative) and transaction rollbacks",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 15, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "deadlocks" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } }, { "id": "custom.drawStyle", "value": "line" }, { "id": "custom.lineInterpolation", "value": "stepAfter" } ] }
+        ]
+      },
+      "options": {
+        "legend": { "displayMode": "table", "placement": "right", "showLegend": true, "calcs": ["max"] },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        { "refId": "A", "expr": "locks_db_deadlocks", "legendFormat": "deadlocks" },
+        { "refId": "B", "expr": "locks_db_xact_rollback", "legendFormat": "rollbacks" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Sessions waiting on a lock (briefly visible during the cycle)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 9 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 25, "showPoints": "never", "stacking": { "mode": "normal", "group": "A" } }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["max"] },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        { "refId": "A", "expr": "sum by (wait_event_type, wait_event) (locks_waiting_sessions)", "legendFormat": "{{wait_event_type}} / {{wait_event}}" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Transaction rollbacks — the deadlock victim aborts here",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 9 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "min": 0,
+          "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 15, "showPoints": "never" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        { "refId": "A", "expr": "rate(locks_db_xact_rollback[1m])", "legendFormat": "rollback/s" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "text",
+      "title": "What this is and how to reproduce it",
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 17 },
+      "options": {
+        "mode": "markdown",
+        "content": "## Deadlock\n\nTwo transactions take **the same rows in opposite order** and each waits for the row held by the other — a wait cycle forms.\n\n- **T1:** `UPDATE id=1` (holds row 1) → then wants `UPDATE id=2`.\n- **T2:** `UPDATE id=2` (holds row 2) → then wants `UPDATE id=1`.\n\nT1 waits for row 2 (behind T2), T2 waits for row 1 (behind T1) → neither will move. Once per `deadlock_timeout` (here **200ms**) postgres builds a wait-for graph, finds the cycle, picks a **victim**, rolls it back and returns `ERROR: deadlock detected` (**SQLSTATE 40P01**) to the client. The second transaction commits normally.\n\n```bash\ndocker compose up -d\n./scripts/reproduce.sh        # launches T1 and T2 in parallel, waits for the detector\n# watch panel 1: the deadlocks counter goes up by +1\ndocker compose down -v\n```\n\n**What to watch:** panel 1 — `deadlocks` (red line, stepAfter) makes a +1 step, `rollbacks` also grows (the victim rolled back). Panel 2 — sessions `Lock / transactionid|tuple` flash briefly. Panel 3 — a spike in `rollback/s`.\n\n**Diagnostics:** `docker compose logs postgres | grep deadlock` — the log shows the cycle participants and which process became the victim.\n\n**How to avoid it:**\n- take locks **in the same order** in all transactions (for example, always by ascending `id`) — then a cycle is impossible;\n- keep transactions **short**, avoid long operations/network calls inside them;\n- on the application side **retry the transaction on a 40P01 error**, since a deadlock is a normally handled situation."
+      }
+    }
+  ]
+}
